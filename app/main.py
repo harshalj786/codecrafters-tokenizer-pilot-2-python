@@ -10,6 +10,15 @@ GPT2_PATTERN = regex.compile(
     r"""'(?:[sdmt]|ll|ve|re)| ?\p{L}++| ?\p{N}++| ?[^\s\p{L}\p{N}]++|\s++$|\s+(?!\S)|\s"""
 )
 
+CL100K_PATTERN = regex.compile(
+    r"""'(?i:[sdmt]|ll|ve|re)|[^\r\n\p{L}\p{N}]?+\p{L}++|\p{N}{1,3}+| ?[^\s\p{L}\p{N}]++[\r\n]*+|\s++$|\s*[\r\n]|\s+(?!\S)|\s"""
+)
+
+PATTERNS = {
+    "gpt2": GPT2_PATTERN,
+    "cl100k_base": CL100K_PATTERN,
+}
+
 
 def load_ranks(path):
     ranks = {}
@@ -67,9 +76,9 @@ def split_pieces(text, pattern):
     return pattern.findall(text)
 
 
-def encode(text, ranks):
+def encode(text, ranks, pattern):
     result = []
-    for piece in split_pieces(text, GPT2_PATTERN):
+    for piece in split_pieces(text, pattern):
         result.extend(bpe_merge(piece.encode("utf-8"), ranks))
     return result
 
@@ -84,13 +93,21 @@ def main():
     # You can use print statements as follows for debugging, they'll be visible when running tests.
     print("Logs from your program will appear here!", file=sys.stderr)
     command, args = sys.argv[1], sys.argv[2:]
-    ranks = DEFAULT_RANKS
-    if args[:1] == ["--ranks"]:
-         ranks = load_ranks(args[1])
+    ranks_path = None
+    encoding = "gpt2"
+    while args[:1] in (["--ranks"], ["--encoding"]):
+         if args[0] == "--ranks":
+              ranks_path = args[1]
+         else:
+              encoding = args[1]
          args = args[2:]
+    if encoding not in PATTERNS:
+         print(f"Unknown encoding: {encoding}", file=sys.stderr)
+         sys.exit(1)
+    ranks = load_ranks(ranks_path) if ranks_path else DEFAULT_RANKS
     if command == "encode":
          text = args[0]
-         print(" ".join(str(r) for r in encode(text, ranks)))
+         print(" ".join(str(r) for r in encode(text, ranks, PATTERNS[encoding])))
     elif command == "decode":
          text = decode((int(a) for a in args), ranks)
          sys.stdout.buffer.write((text + "\n").encode("utf-8"))
