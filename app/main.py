@@ -16,8 +16,23 @@ def load_ranks(path):
     return ranks
 
 
-def encode(text):
-    return list(text.encode("utf-8"))
+def bpe_merge(data, ranks):
+    parts = [data[i:i + 1] for i in range(len(data))]
+    while True:
+        best = None
+        for i in range(len(parts) - 1):
+            rank = ranks.get(parts[i] + parts[i + 1])
+            if rank is not None and (best is None or rank < best[0]):
+                best = (rank, i)
+        if best is None:
+            break
+        i = best[1]
+        parts[i:i + 2] = [parts[i] + parts[i + 1]]
+    return [ranks[part] for part in parts]
+
+
+def encode(text, ranks):
+    return bpe_merge(text.encode("utf-8"), ranks)
 
 
 def decode(ids, ranks):
@@ -30,14 +45,14 @@ def main():
     # You can use print statements as follows for debugging, they'll be visible when running tests.
     print("Logs from your program will appear here!", file=sys.stderr)
     command, args = sys.argv[1], sys.argv[2:]
+    ranks = DEFAULT_RANKS
+    if args[:1] == ["--ranks"]:
+         ranks = load_ranks(args[1])
+         args = args[2:]
     if command == "encode":
          text = args[0]
-         print(" ".join(str(b) for b in encode(text)))
+         print(" ".join(str(r) for r in encode(text, ranks)))
     elif command == "decode":
-         ranks = DEFAULT_RANKS
-         if args[:1] == ["--ranks"]:
-              ranks = load_ranks(args[1])
-              args = args[2:]
          text = decode((int(a) for a in args), ranks)
          sys.stdout.buffer.write((text + "\n").encode("utf-8"))
          sys.stdout.buffer.flush()
