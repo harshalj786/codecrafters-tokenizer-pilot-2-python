@@ -1,7 +1,14 @@
 import base64
+import heapq
 import sys
 
+import regex
+
 DEFAULT_RANKS = {bytes([i]): i for i in range(256)}
+
+GPT2_PATTERN = regex.compile(
+    r"""'(?:[sdmt]|ll|ve|re)| ?\p{L}++| ?\p{N}++| ?[^\s\p{L}\p{N}]++|\s++$|\s+(?!\S)|\s"""
+)
 
 
 def load_ranks(path):
@@ -17,22 +24,54 @@ def load_ranks(path):
 
 
 def bpe_merge(data, ranks):
-    parts = [data[i:i + 1] for i in range(len(data))]
-    while True:
-        best = None
-        for i in range(len(parts) - 1):
-            rank = ranks.get(parts[i] + parts[i + 1])
-            if rank is not None and (best is None or rank < best[0]):
-                best = (rank, i)
-        if best is None:
-            break
-        i = best[1]
-        parts[i:i + 2] = [parts[i] + parts[i + 1]]
-    return [ranks[part] for part in parts]
+    n = len(data)
+    if n == 0:
+        return []
+    end = list(range(1, n + 1))
+    prev = list(range(-1, n - 1))
+    heap = []
+    for a in range(n - 1):
+        rank = ranks.get(data[a:a + 2])
+        if rank is not None:
+            heap.append((rank, a, a + 1, a + 2))
+    heapq.heapify(heap)
+    while heap:
+        _, a, b, c = heapq.heappop(heap)
+        # Stale: a part was merged since this entry was pushed, so a..b or
+        # b..c no longer exists as a part.
+        if end[a] != b or end[b] != c:
+            continue
+        end[a] = c
+        end[b] = -1
+        if c < n:
+            prev[c] = a
+            d = end[c]
+            rank = ranks.get(data[a:d])
+            if rank is not None:
+                heapq.heappush(heap, (rank, a, c, d))
+        p = prev[a]
+        if p >= 0:
+            rank = ranks.get(data[p:c])
+            if rank is not None:
+                heapq.heappush(heap, (rank, p, a, c))
+    result = []
+    i = 0
+    while i < n:
+        j = end[i]
+        result.append(ranks[data[i:j]])
+        i = j
+    return result
+
+
+def split_pieces(text, pattern):
+    return pattern.findall(text)
 
 
 def encode(text, ranks):
-    return bpe_merge(text.encode("utf-8"), ranks)
+    result = []
+    for piece in split_pieces(text, GPT2_PATTERN):
+        result.extend(bpe_merge(piece.encode("utf-8"), ranks))
+    return result
 
 
 def decode(ids, ranks):
