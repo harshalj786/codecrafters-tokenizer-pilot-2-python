@@ -1,12 +1,29 @@
+import base64
 import sys
+
+DEFAULT_RANKS = {bytes([i]): i for i in range(256)}
+
+
+def load_ranks(path):
+    ranks = {}
+    with open(path, encoding="ascii") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            token, rank = line.split(" ")
+            ranks[base64.b64decode(token)] = int(rank)
+    return ranks
 
 
 def encode(text):
     return list(text.encode("utf-8"))
 
 
-def decode(ids):
-    return bytes(ids).decode("utf-8", errors="replace")
+def decode(ids, ranks):
+    id_to_bytes = {rank: token for token, rank in ranks.items()}
+    data = b"".join(id_to_bytes[i] for i in ids)
+    return data.decode("utf-8", errors="replace")
 
 
 def main():
@@ -17,7 +34,11 @@ def main():
          text = args[0]
          print(" ".join(str(b) for b in encode(text)))
     elif command == "decode":
-         text = decode(int(a) for a in args)
+         ranks = DEFAULT_RANKS
+         if args[:1] == ["--ranks"]:
+              ranks = load_ranks(args[1])
+              args = args[2:]
+         text = decode((int(a) for a in args), ranks)
          sys.stdout.buffer.write((text + "\n").encode("utf-8"))
          sys.stdout.buffer.flush()
     else:
